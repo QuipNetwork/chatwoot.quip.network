@@ -1,8 +1,8 @@
 # Quip buttons in Chatwoot's reply box
 
 `quip-desk.js` adds a row of buttons above the reply box on every ticket, so nobody has to open the
-Macros panel or type a `/eng` command. It also adds a **Handbook** item to Chatwoot's left sidebar, under Help
-Center, which opens the support team's handbook (the bot's `/handbook` page, from `docs/handbook/handbook.md`) in a
+Macros panel or type a `/eng` command. It also adds a **Handbook** item at the end of Chatwoot's left sidebar (for
+every role: agents have no Help Center item, so it no longer hangs off that one), which opens the support team's handbook (the bot's `/handbook` page, from `docs/handbook/handbook.md`) in a
 new tab. Its address is `handbookUrl` in `CFG`: `https://desk.quip.network/handbook`. A reverse-proxy rule on the
 Chatwoot host sends `desk.quip.network/handbook*` to the bot, which shows the page only to people signed in to our
 Chatwoot account (it checks their Chatwoot session cookie). The bot's old `/team` address redirects there.
@@ -10,6 +10,8 @@ Chatwoot account (it checks their Chatwoot session cookie). The bot's old `/team
 | Who | Buttons |
 | --- | --- |
 | Everyone | **Send to triage** (asks why, leaves that as a private note, then moves the ticket) |
+| Everyone | **Ask bot** (leaves a `/bot` private note: the bot reads the whole conversation and posts a fresh note with the next reply drafted, in a minute or two; one at a time per ticket) |
+| Everyone, on a ticket with a current bot suggested reply, not marked sensitive | **Use draft** (puts the bot's current suggested reply, the note named in the `bot_draft_note` attribute, into the reply box, switched to Reply. Never sends. If the editor won't take it, the draft is copied instead and the row says so) |
 | Triage team | **File new issue** (opens a box with the title the bot drafted, to edit and then **File**), **Attach to issue…** (type a key, paste a Linear link, or pick an issue other tickets are attached to) |
 | Triage, on a ticket with the `known-issue` label | **Accept suggestion**, **Not the same** |
 | Triage, on an attached ticket | **Undo link**, and a link to the Linear issue |
@@ -56,7 +58,10 @@ signed-in session, so it should only ever change when someone with access to Cha
 | The `reply-box` class on the reply box | Where the row sits. If it's missing, the row floats at the top right instead |
 | The page's own copy of the ticket, teams and macros (its store) | Showing the row at once. If it can't be read, the row asks the API instead: the same buttons, about half a second later |
 | A team named `triage` | Who sees the engineering buttons |
-| A **Help Center** item in the left sidebar | Where the Handbook item goes. If it's missing, no Handbook item is added |
+| The left sidebar's list (`aside nav > ul`, v4.19) | Where the Handbook item goes. If it's missing, no Handbook item is added |
+| The reply box's `is-private` class, its Reply / Private Note switch, and its ProseMirror editor | Use draft: switching to Reply and putting the draft in. If any of these change, Use draft copies the draft instead |
+| `data-message-id` on each message row | Hiding answered command notes. Without it, rows are matched to messages in order |
+| The bot's notes laying out a draft as `**Suggested reply**` between `---` lines | Which ticket shows Use draft, and the text it puts in |
 | Macros named **Send to triage**, **Hand back to mods**, **Not an issue** | The three buttons that move a ticket |
 | The `known-issue` label and the `linear_issue` ticket attribute | Which buttons a ticket shows. A ticket counts as attached only by the attribute, not the `engineering` label |
 | The `suggested_issue` ticket attribute | The issue the Accept button names and sends. If it's missing, the button says Accept suggestion and the bot uses its latest match |

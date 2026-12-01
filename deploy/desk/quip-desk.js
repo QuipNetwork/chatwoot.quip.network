@@ -1,9 +1,10 @@
 // Quip buttons for Chatwoot's reply box (docs/chatwoot-plan.md, sections 8 and 9).
 //
 // Chatwoot loads this on every page of the agent app, through its DASHBOARD_SCRIPTS setting (desk/README.md).
-// On a ticket it adds a row of buttons above the reply box: send to triage, and for the Triage team, file a
-// new engineering issue (in a box holding the title the bot drafted, to edit first), attach to one, accept or
-// reject the bot's match, undo, and hand back. On every page it
+// On a ticket it adds a row of buttons above the reply box: send to triage, Ask bot (a fresh bot note with the
+// next reply drafted), Use draft (puts the bot's latest suggested reply into the reply box, never sends), and for
+// the Triage team, file a new engineering issue (in a box holding the title the bot drafted, to edit first),
+// attach to one, accept or reject the bot's match, undo, and hand back. On every page it
 // adds a Handbook item to the left sidebar, opening the support team's handbook (the bot's /handbook page, which desk.quip.network proxies to the bot; it shows only to people signed in to Chatwoot).
 //
 // A click does what the person could do by hand, through Chatwoot's own API with their own session: it adds
@@ -33,7 +34,10 @@
     titleAttribute: "issue_title", // the title the bot drafted for a new issue (src/chatwoot/issueDraft.ts)
     maxTitle: 200,
     suggestedAttribute: "suggested_issue", // the issue behind known-issue, set by the bot's note
+    draftAttribute: "bot_draft_note", // the bot note whose suggested reply is current; only the bot sets it
+    sensitiveLabel: "sensitive", // a person marked the ticket sensitive: Use draft isn't offered
     answerMs: window.__quipDeskAnswerMs || 60000, // how long to wait for the bot's answer to a command before saying so
+    askAnswerMs: window.__quipDeskAskAnswerMs || 180000, // Ask bot runs the AI, so its note takes longer
     macros: { toTriage: "Send to triage", handBack: "Hand back to mods", notAnIssue: "Not an issue" },
     minReason: 10,
     hopeMs: 10000, // how long the row shows what a click should cause before believing the server instead
@@ -42,26 +46,38 @@
     // The support team's handbook. The Chatwoot host proxies /handbook* to the bot, and the bot checks the
     // reader's Chatwoot sign-in cookie, so it has to be opened on this host, not on the bot's own address.
     handbookUrl: "https://desk.quip.network/handbook",
+    // The shared queue: a "Needs reply" folder (a Chatwoot custom filter) of open tickets with the needs-reply label.
+    // Folders belong to one person and only they can make one, so the script makes it for whoever is signed in.
+    folder: { name: "Needs reply", label: "needs-reply", status: "open" },
   };
   const NAV_ID = "quip-desk-handbook";
   const BAR_ID = "quip-desk-bar";
   const STYLE_ID = "quip-desk-style";
   const CSS = `
-#${BAR_ID}{font:inherit;font-size:12.5px;line-height:1.3;color:inherit;padding:8px 12px;display:flex;flex-direction:column;gap:6px;border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent)}
+#${BAR_ID}{font:inherit;font-size:12.5px;line-height:1.3;color:inherit;padding:8px 12px;display:flex;flex-direction:column;gap:6px;border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent);max-width:100%;box-sizing:border-box}
 #${BAR_ID}[hidden],#${BAR_ID} [hidden]{display:none!important}
 #${BAR_ID}.quip-desk-floating{position:fixed;top:64px;right:24px;z-index:50;max-width:440px;border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.18)}
 #${BAR_ID} .quip-desk-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 #${BAR_ID} button{font:inherit;color:inherit;background:transparent;border:1px solid color-mix(in srgb,currentColor 22%,transparent);border-radius:8px;padding:4px 10px;min-height:28px;cursor:pointer;white-space:nowrap;user-select:none;touch-action:manipulation;transition:background-color .08s ease-out,transform .05s ease-out}
+#${BAR_ID} .quip-desk-picks{flex-direction:column;align-items:stretch;flex-wrap:nowrap;max-height:240px;overflow-y:auto;overscroll-behavior:contain}
+#${BAR_ID} .quip-desk-picks button{white-space:normal;text-align:left;overflow-wrap:anywhere;width:100%}
 #${BAR_ID} button:hover{background:color-mix(in srgb,currentColor 8%,transparent)}
 #${BAR_ID} button:active{background:color-mix(in srgb,currentColor 18%,transparent);transform:translateY(1px)}
 #${BAR_ID} button.quip-desk-primary{background:color-mix(in srgb,currentColor 12%,transparent);font-weight:600}
 #${BAR_ID} button.quip-desk-primary:active{background:color-mix(in srgb,currentColor 22%,transparent)}
 #${BAR_ID} input{font:inherit;color:inherit;background:transparent;border:1px solid color-mix(in srgb,currentColor 22%,transparent);border-radius:8px;padding:4px 10px;min-height:28px;flex:1 1 220px;min-width:0}
+#${BAR_ID} .quip-desk-link{display:inline-flex;align-items:center;min-height:28px}
 #${BAR_ID} button:focus-visible,#${BAR_ID} input:focus-visible,#${BAR_ID} a:focus-visible{outline:2px solid color-mix(in srgb,currentColor 55%,transparent);outline-offset:1px}
 #${BAR_ID} a{color:inherit;text-decoration:underline;white-space:nowrap}
-#${BAR_ID} .quip-desk-status{opacity:.8;margin-left:auto}
+#${BAR_ID} .quip-desk-status{opacity:.8;overflow-wrap:anywhere}
+#${BAR_ID} .quip-desk-status:empty{display:none}
 #${BAR_ID} .quip-desk-hint{opacity:.6}
 @media (prefers-reduced-motion:reduce){#${BAR_ID} button{transition:none}#${BAR_ID} button:active{transform:none}}
+@media (pointer:coarse){#${BAR_ID} button,#${BAR_ID} .quip-desk-link{min-height:44px;min-width:44px}#${BAR_ID} input{min-height:44px}}
+@media (pointer:coarse),(max-width:640px){#${BAR_ID} input{font-size:16px;flex-basis:100%}}
+#${NAV_ID}>a{display:flex;align-items:center;gap:8px;min-height:32px;padding:0 8px;border-radius:8px;color:inherit;text-decoration:none}
+#${NAV_ID}>a:hover{background:color-mix(in srgb,currentColor 8%,transparent)}
+@media (pointer:coarse){#${NAV_ID}>a{min-height:44px}}
 `;
   const lower = (v) => String(v || "").toLowerCase();
 
@@ -133,8 +149,36 @@
     return key ? { key: key[1].toUpperCase(), title: "", url: "" } : null;
   }
 
+  const DRAFT_HEAD = "**Suggested reply**";
+  /** The suggested reply in a bot note: the text after "**Suggested reply**", up to the "---" line. Pure. */
+  function draftIn(text) {
+    const t = String(text || "").replace(/\r\n?/g, "\n");
+    const at = t.lastIndexOf(DRAFT_HEAD);
+    if (at < 0) return "";
+    const rest = t.slice(at + DRAFT_HEAD.length).replace(/^[ \t]*\n/, "");
+    const end = rest.search(/\n[ \t]*---[ \t]*(\n|$)/);
+    return (end >= 0 ? rest.slice(0, end) : rest).trim();
+  }
+  /**
+   * The note whose suggested reply is current: the id the bot keeps in the ticket's bot_draft_note attribute. Only the
+   * bot sets it, and clears it when a draft no longer applies (a reopened issue, an undone link), so a person's note
+   * with the same heading, or a withdrawn "it's fixed" draft, is never offered. Not on a ticket marked sensitive.
+   */
+  function draftNoteId(c) {
+    if ((c.labels || []).includes(CFG.sensitiveLabel)) return 0;
+    const id = Number((c.custom_attributes || {})[CFG.draftAttribute]);
+    return Number.isInteger(id) && id > 0 ? id : 0;
+  }
+  /** The draft's text, when that note is among the messages the page already holds. */
+  function draftFrom(messages, id) {
+    const m = (Array.isArray(messages) ? messages : []).find((x) => x && Number(x.id) === id && x.private);
+    return m ? draftIn(m.content) : "";
+  }
+
   /** What the row depends on, from a conversation as Chatwoot's page or its API gives it. */
-  const shape = (c) => ({
+  const shape = (c, messages) => ({
+    draftId: draftNoteId(c),
+    draft: draftFrom(messages || c.messages, draftNoteId(c)),
     labels: c.labels || [],
     team: lower(c.meta && c.meta.team && c.meta.team.name),
     issue: issueFrom((c.custom_attributes || {})[CFG.issueAttribute]),
@@ -164,8 +208,13 @@
 
   let fetched = null; // { key, view }
   async function fetchView(w) {
-    const [person, c] = await Promise.all([me(w.account), api("GET", `/accounts/${w.account}/conversations/${w.conversation}`)]);
-    fetched = { key: w.key, view: { triage: person.triage, ticket: shape(c) } };
+    const [person, c, r] = await Promise.all([
+      me(w.account),
+      api("GET", `/accounts/${w.account}/conversations/${w.conversation}`),
+      api("GET", `/accounts/${w.account}/conversations/${w.conversation}/messages`).catch(() => null),
+    ]);
+    const messages = (r && (Array.isArray(r) ? r : r.payload)) || [];
+    fetched = { key: w.key, view: { triage: person.triage, ticket: shape(c, messages) } };
     schedule();
   }
 
@@ -265,23 +314,162 @@
       });
   }
 
-  const command = (text) =>
+  const command = (text, opts) =>
     act(
       text,
-      "Sending to the bot\u2026",
+      (opts && opts.doing) || "Sending to the bot\u2026",
       async (w) => {
         const sent = await note(w, text);
-        if (sent && sent.id) setTimeout(() => safely(() => checkAnswer(w, sent.id)), CFG.answerMs);
+        if (sent && sent.id) {
+          if (opts && opts.sent) opts.sent(w, sent.id);
+          setTimeout(() => safely(() => checkAnswer(w, sent.id, opts && opts.answered)), (opts && opts.answerMs) || CFG.answerMs);
+        }
       },
-      "Sent to the bot. Its answer appears as a note.",
+      (opts && opts.done) || "Sent to the bot. Its answer appears as a note.",
     );
 
   /** The bot answers a command with a note ending "(ref <id>)". None after a minute: say so, if still on the ticket. */
-  async function checkAnswer(w, id) {
+  async function checkAnswer(w, id, answered) {
     const r = await api("GET", `/accounts/${w.account}/conversations/${w.conversation}/messages`);
     const list = (r && (Array.isArray(r) ? r : r.payload)) || [];
+    if (answered) answered(w, id);
     if (list.some((m) => [`(ref ${id})`, `(command ${id})`].some((ref) => String(m.content || "").includes(ref)))) return;
     if (here && here.key === w.key) say("No answer from the bot yet. Try again in a minute, or tell the admin.");
+  }
+
+  // --- Ask bot and Use draft --------------------------------------------------------------------------
+
+  /** Ask bot runs per ticket: { key: until }. A second click while one runs only says so (the bot ignores repeats too). */
+  const asking = new Map();
+  function askBot() {
+    const w = here;
+    if (!w) return;
+    if ((asking.get(w.key) || 0) > Date.now()) return say("The bot is already writing a note for this ticket. It appears below in a minute or two.");
+    asking.set(w.key, Date.now() + CFG.askAnswerMs);
+    command("/bot", {
+      doing: "Asking the bot\u2026",
+      done: "Asked. The bot's note, with the next reply drafted, appears below in a minute or two.",
+      answerMs: CFG.askAnswerMs,
+      answered: (t) => asking.delete(t.key),
+    });
+  }
+
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  const flat = (t) => String(t || "").replace(/\s+/g, " ").trim();
+  /** The reply box's editor (ProseMirror in Chatwoot v4.19). */
+  const editorEl = () => document.querySelector(".reply-box .ProseMirror[contenteditable='true'], .reply-box [contenteditable='true']");
+  const isNoteMode = () => {
+    const box = document.querySelector(".reply-box");
+    return Boolean(box && box.classList.contains("is-private"));
+  };
+
+  /**
+   * Switches the reply box from Private note to Reply. Chatwoot v4.19's switch is one button holding both words
+   * that flips the mode on each click; its reply box has the class is-private while in note mode.
+   */
+  async function toReplyMode() {
+    if (!isNoteMode()) return true;
+    const box = document.querySelector(".reply-box");
+    // Its text reads "ReplyPrivate Note" (two divs, no space between). Never one of this row's own buttons.
+    const buttons = [...box.querySelectorAll("button")].filter((b) => !b.closest(`#${BAR_ID}`));
+    const toggle = buttons.find((b) => /Reply/.test(b.textContent) && /Private Note/i.test(b.textContent)) || buttons.find((b) => b.textContent.trim() === "Reply");
+    if (!toggle) return false;
+    toggle.click();
+    for (let i = 0; i < 20 && isNoteMode(); i++) await pause(50);
+    return !isNoteMode();
+  }
+
+  /**
+   * Whether the reply box holds something a mode switch would drop: attachment previews (each a w-[15rem] chip in
+   * v4.19, or an image or file thumbnail outside the editor) or the audio recorder. Anything outside the editor and
+   * this row counts, so it errs on the side of asking.
+   */
+  function hasPending() {
+    const box = document.querySelector(".reply-box");
+    if (!box) return false;
+    const found = [...box.querySelectorAll('[class*="w-[15rem]"], img, audio, canvas, [class*="recorder"], [class*="attachment"]')];
+    return found.some((n) => !n.closest(`#${BAR_ID}`) && !n.closest(".ProseMirror"));
+  }
+
+  /** Whether the editor now holds the draft (its first words, at least). */
+  const holds = (ed, text) => Boolean(ed) && flat(ed.innerText || ed.textContent).includes(flat(text).slice(0, 60));
+
+  function selectAll(ed) {
+    ed.focus();
+    const range = document.createRange();
+    range.selectNodeContents(ed);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+
+  /** Copies text, for when it can't go into the editor. True if it worked. */
+  async function copy(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      try {
+        const ta = el("textarea", { style: "position:fixed;top:-1000px;opacity:0" });
+        ta.value = text;
+        document.body.append(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        ta.remove();
+        return ok;
+      } catch {
+        return false;
+      }
+    }
+  }
+
+  /**
+   * Use draft: the bot's newest suggested reply goes into the reply box, in Reply mode, for the person to edit and
+   * send. Never sends. It's pasted into the editor (ProseMirror reads a paste as paragraphs), then typed in if the
+   * paste didn't take. If neither works, it's copied instead and the row says so.
+   */
+  async function useDraft() {
+    const w = here;
+    if (!w || !shown || !shown.draftId) return say("There's no suggested reply on this ticket yet. Click Ask bot for one.");
+    let draft = shown.draft;
+    if (!draft) {
+      // The note isn't among the messages the page has loaded: read it.
+      try {
+        const r = await api("GET", `/accounts/${w.account}/conversations/${w.conversation}/messages?after=${shown.draftId - 1}`);
+        draft = draftFrom((r && (Array.isArray(r) ? r : r.payload)) || [], shown.draftId);
+      } catch {
+        draft = "";
+      }
+      if (!draft) return say("Couldn't find the bot's suggested reply. Click Ask bot for a new one.");
+    }
+    // Switching from a private note to Reply drops what's attached to the note, or a recording in progress
+    // (Chatwoot v4.19, ReplyBox setReplyMode), so ask first.
+    if (isNoteMode() && hasPending() && !window.confirm("Switching to Reply removes the file or recording attached to your private note. Continue?")) return;
+    try {
+      if (!(await toReplyMode())) throw new Error("mode");
+      const ed = editorEl();
+      if (!ed) throw new Error("editor");
+      if (flat(ed.innerText || ed.textContent) && !holds(ed, draft) && !window.confirm("Replace what's in the reply box with the bot's draft?")) return;
+      selectAll(ed);
+      try {
+        const dt = new DataTransfer();
+        dt.setData("text/plain", draft);
+        ed.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+      } catch {
+        // No synthetic paste in this browser: typed in below.
+      }
+      await pause(30);
+      if (!holds(ed, draft)) {
+        selectAll(ed);
+        document.execCommand("insertText", false, draft);
+        await pause(30);
+      }
+      if (!holds(editorEl(), draft) || isNoteMode()) throw new Error("insert");
+      editorEl().focus();
+      say("The draft is in the reply box. Edit it, then send.");
+    } catch {
+      say((await copy(draft)) ? "Couldn't put the draft in the reply box, so it's copied. Switch to Reply and paste it." : "Couldn't put the draft in the reply box. Copy it from the bot's note.");
+    }
   }
 
   /** Moves the ticket with a macro, showing it in its new team at once. */
@@ -357,7 +545,9 @@
     status = "";
     if (panel === "attach" && !issues) safely(loadIssues);
     draw();
-    if (panel && ui) ui.input.focus();
+    // On a phone, focusing opens the keyboard over the issue list: Attach waits for a tap in the box instead.
+    const touch = window.matchMedia && window.matchMedia("(pointer:coarse)").matches;
+    if (panel && ui && !(panel === "attach" && touch)) ui.input.focus();
   }
 
   // An untouched new-issue box sends a bare /eng new: the bot then uses its newest draft, not the title shown when
@@ -393,6 +583,8 @@
   function build() {
     const b = {
       triage: button("Send to triage", () => open("triage")),
+      ask: button("Ask bot", askBot),
+      useDraft: button("Use draft", () => useDraft()),
       fileNew: button("File new issue", () => open("file")),
       attach: button("Attach to issue\u2026", () => open("attach")),
       // With the issue the row shows, so the bot attaches exactly that one.
@@ -404,9 +596,10 @@
     };
     const bar = el("div", { id: BAR_ID, role: "group", "aria-label": "Quip ticket actions" });
     const row = el("div", { class: "quip-desk-row" });
-    const link = el("a", { target: "_blank", rel: "noopener noreferrer" });
-    const statusEl = el("span", { class: "quip-desk-status", role: "status", "aria-live": "polite" });
-    row.append(...Object.values(b), link, statusEl);
+    const link = el("a", { target: "_blank", rel: "noopener noreferrer", class: "quip-desk-link" });
+    // On its own line, so it stays in view (and wraps) whatever the buttons do.
+    const statusEl = el("div", { class: "quip-desk-status", role: "status", "aria-live": "polite" });
+    row.append(...Object.values(b), link);
 
     const form = el("div", { class: "quip-desk-row" });
     const input = el("input", { type: "text", maxlength: "500" });
@@ -416,7 +609,7 @@
     // Keys stay out of Chatwoot's own shortcuts. Enter sends, Escape closes.
     input.addEventListener("keydown", (e) => {
       e.stopPropagation();
-      if (e.key === "Enter") {
+      if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) {
         e.preventDefault();
         safely(submit);
       } else if (e.key === "Escape") {
@@ -426,32 +619,42 @@
     });
     const send = button("", submit, "quip-desk-primary");
     form.append(input, send, button("Cancel", () => open(panel)));
-    const list = el("div", { class: "quip-desk-row" });
-    bar.append(row, form, list);
+    const list = el("div", { class: "quip-desk-row quip-desk-picks" });
+    bar.append(row, form, list, statusEl);
     return { bar, b, link, status: statusEl, form, input, send, list, listFor: "", touched: false };
   }
 
-  /** A Handbook item in the left sidebar, after Help Center, styled like Chatwoot's own items. It opens in a
-   *  new tab. If the sidebar has changed so Help Center can't be found, nothing is added. */
+  const BOOK_ICON =
+    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>';
+
+  /**
+   * A Handbook item at the end of the left sidebar's top-level list (Chatwoot v4.19: aside > nav > ul), for every
+   * role: agents don't have Help Center, so it can't hang off that. Opens in a new tab. Collapsed sidebar: the icon
+   * only. If the sidebar has no list, nothing is added.
+   */
   function sidebarLink() {
-    if (document.getElementById(NAV_ID)) return;
-    const help = [...document.querySelectorAll("aside a")].find((a) => a.textContent.trim().startsWith("Help Center"));
-    const item = help && help.closest("li");
-    if (!item || !item.parentElement) return;
-    const li = document.createElement("li");
-    li.id = NAV_ID;
-    li.className = item.className;
+    const list = document.querySelector("aside nav > ul");
+    if (!list) return;
+    const nav = list.parentElement;
+    const collapsed = Boolean(nav && nav.classList.contains("px-1"));
+    let li = document.getElementById(NAV_ID);
+    if (li && li.parentElement === list && li === list.lastElementChild && li.dataset.collapsed === String(collapsed)) return;
+    if (!li) {
+      li = document.createElement("li");
+      li.id = NAV_ID;
+      li.style.listStyle = "none";
+    }
+    li.dataset.collapsed = String(collapsed);
     const a = document.createElement("a");
-    a.className = help.className;
     a.href = CFG.handbookUrl;
     a.target = "_blank";
     a.rel = "noopener";
     a.title = "Support handbook: training videos and rules";
-    a.innerHTML =
-      '<div class="relative flex items-center gap-2"><svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg></div>' +
-      '<div class="flex items-center gap-1.5 flex-grow justify-between min-w-0 flex-1"><span class="truncate text-body-main">Handbook</span></div>';
-    li.append(a);
-    item.after(li);
+    a.setAttribute("aria-label", "Handbook (opens in a new tab)");
+    a.innerHTML = BOOK_ICON + (collapsed ? "" : '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Handbook</span>');
+    if (collapsed) a.style.justifyContent = "center";
+    li.replaceChildren(a);
+    list.append(li);
   }
 
   /** An issue's title for a picker button: whole up to 60 characters, else cut at a word with "...". */
@@ -461,20 +664,48 @@
     return `${t.slice(0, cut > 30 ? cut : 57)}...`;
   }
 
-  const COMMAND_NOTE = /^\/eng(\s+new\s+.+|\s+accept\s+\S+|\s+\S+)?$/;
+  const COMMAND_NOTE = /^(\/eng(\s+new\s+.+|\s+accept\s+\S+|\s+\S+)?|\/bot)$/;
   // The bot's answer to a command ends "(ref <the command's message id>)". Its ticket note's ref has a dash in it.
   const ANSWER_REF = /\((?:ref|command) (\d+)\)\s*$/;
 
+  /** Hides (or shows again) one rendered command row. */
+  function setHidden(row, hide) {
+    if (hide && !row.dataset.quipCommand) {
+      row.dataset.quipCommand = "1";
+      row.style.display = "none";
+    } else if (!hide && row.dataset.quipCommand) {
+      delete row.dataset.quipCommand;
+      row.style.display = "";
+    }
+  }
+
   /**
-   * The buttons work by leaving a "/eng ..." private note for the bot, which answers with a note saying what it
-   * did ("Triage: filed CLT-4 ..."). Once answered, the command note means nothing to whoever reads the ticket
-   * later, so it's hidden. One the bot hasn't answered stays in view, so a lost command can be seen. Which command
-   * an answer belongs to comes from its ref, the command's message id, read from Chatwoot's own copy of the
-   * messages; the command notes on screen are matched to those in order, newest last. Without that copy nothing is
-   * hidden. Only private notes whose whole text is one /eng command are hidden: one word after /eng, /eng accept
-   * and an issue key, or /eng new and a title on one line.
+   * The buttons work by leaving a "/eng ..." or "/bot" private note for the bot, which answers with a note ending
+   * "(ref <the command's id>)". Once answered, the command note means nothing to whoever reads the ticket later, so
+   * it's hidden. One the bot hasn't answered stays in view, so a lost command can be seen. Rows are joined to
+   * Chatwoot's own copy of the messages by their data-message-id (v4.19); a page without those ids falls back to
+   * matching command rows in order, newest last. Without Chatwoot's copy nothing is hidden. Only private notes whose
+   * whole text is one command are hidden: /bot, one word after /eng, /eng accept and a key, or /eng new and a title.
    */
   function hideCommands() {
+    const chat = known("getSelectedChat");
+    const messages = chat && Array.isArray(chat.messages) ? chat.messages : null;
+    if (!messages) return;
+    const answered = new Set();
+    const byId = new Map();
+    for (const m of messages) {
+      const ref = String(m.content || "").trim().match(ANSWER_REF);
+      if (ref) answered.add(Number(ref[1]));
+      byId.set(Number(m.id), m);
+    }
+    const tagged = document.querySelectorAll("[data-message-id]");
+    if (tagged.length) {
+      for (const row of tagged) {
+        const m = byId.get(Number(row.getAttribute("data-message-id")));
+        if (m && m.private && COMMAND_NOTE.test(String(m.content || "").trim())) setHidden(row, answered.has(Number(m.id)));
+      }
+      return;
+    }
     const rows = [];
     for (const row of document.querySelectorAll(".conversation-panel > *")) {
       const bubble = row.querySelector(".prose-bubble");
@@ -482,34 +713,76 @@
       if (bubble && note && COMMAND_NOTE.test(bubble.textContent.trim())) rows.push(row);
     }
     if (!rows.length) return;
-    const chat = known("getSelectedChat");
-    const messages = chat && Array.isArray(chat.messages) ? chat.messages : null;
-    const answered = new Set();
-    const commands = [];
-    for (const m of messages || []) {
-      const text = String(m.content || "").trim();
-      const ref = text.match(ANSWER_REF);
-      if (ref) answered.add(Number(ref[1]));
-      if (m.private && COMMAND_NOTE.test(text)) commands.push(m);
-    }
-    commands.sort((a, b) => a.id - b.id);
+    const commands = messages.filter((m) => m.private && COMMAND_NOTE.test(String(m.content || "").trim())).sort((a, b) => a.id - b.id);
     const offset = commands.length - rows.length;
     rows.forEach((row, i) => {
-      const m = messages ? commands[i + offset] : null;
-      const hide = Boolean(m && answered.has(m.id));
-      if (hide && !row.dataset.quipCommand) {
-        row.dataset.quipCommand = "1";
-        row.style.display = "none";
-      } else if (!hide && row.dataset.quipCommand) {
-        delete row.dataset.quipCommand;
-        row.style.display = "";
-      }
+      const m = commands[i + offset];
+      setHidden(row, Boolean(m && answered.has(m.id)));
     });
+  }
+
+  // --- The "Needs reply" folder -------------------------------------------------------------------------
+
+  const folderChecked = new Set();
+  /** Where this browser remembers it made the person's folder (so one they deleted isn't made again). */
+  const folderKey = (account, uid) => `quip-desk-folder:${account}:${uid}`;
+  const remembered = (key) => {
+    try {
+      return window.localStorage.getItem(key);
+    } catch {
+      return undefined; // storage blocked: nothing can be remembered
+    }
+  };
+
+  /** The folder's filter, in Chatwoot v4.19.1's custom filter format (query.payload, as its own Filter UI saves it). */
+  const folderQuery = () => ({
+    payload: [
+      { attribute_key: "status", filter_operator: "equal_to", values: [CFG.folder.status], query_operator: "and" },
+      { attribute_key: "labels", filter_operator: "equal_to", values: [CFG.folder.label] },
+    ],
+  });
+
+  /**
+   * Once per page load and account: makes the person's "Needs reply" folder if they have none. Never touches or
+   * duplicates another folder (matched by name). Made once per person in this browser: the id is remembered, so a
+   * folder they deleted on purpose isn't made again. If the browser can't remember (storage blocked), nothing is made.
+   */
+  async function ensureFolder(account) {
+    const s = session();
+    if (!s) return;
+    const key = folderKey(account, s.uid);
+    const mark = remembered(key);
+    if (mark === undefined || mark) return; // can't remember, or made before (and maybe deleted since)
+    const list = await api("GET", `/accounts/${account}/custom_filters?filter_type=conversation`);
+    const folders = Array.isArray(list) ? list : (list && list.payload) || [];
+    const mine = folders.find((f) => String(f.name || "").trim().toLowerCase() === CFG.folder.name.toLowerCase());
+    let id = mine && mine.id;
+    if (!mine) {
+      const made = await api("POST", `/accounts/${account}/custom_filters`, { custom_filter: { name: CFG.folder.name, filter_type: "conversation", query: folderQuery() } });
+      id = made && made.id;
+      // Chatwoot's sidebar lists folders from its own copy: refresh it so the new one shows without a reload.
+      try {
+        const st = store();
+        if (st && typeof st.dispatch === "function") st.dispatch("customViews/get", "conversation");
+      } catch {
+        // It shows after the next reload.
+      }
+    }
+    try {
+      window.localStorage.setItem(key, String(id || "made"));
+    } catch {
+      // Nothing to do.
+    }
   }
 
   function draw() {
     safely(sidebarLink);
     safely(hideCommands);
+    const acct = (location.pathname.match(/\/app\/accounts\/(\d+)/) || [])[1];
+    if (acct && !folderChecked.has(acct)) {
+      folderChecked.add(acct);
+      safely(() => ensureFolder(acct));
+    }
     const w = where();
     if ((w && w.key) !== (here && here.key)) {
       here = w;
@@ -556,6 +829,8 @@
     shown = t;
 
     show(ui.b.triage, !inTriage);
+    show(ui.b.ask, true);
+    show(ui.b.useDraft, Boolean(t.draftId));
     show(ui.b.fileNew, view.triage && !linked);
     show(ui.b.attach, view.triage && !linked);
     show(ui.b.accept, view.triage && matched);
@@ -606,7 +881,8 @@
       }
     }
 
-    show(ui.bar, Object.values(ui.b).some((x) => !x.hidden) || Boolean(url));
+    // A message stays in view even when a click has hidden every button (a mod's Send to triage).
+    show(ui.bar, Object.values(ui.b).some((x) => !x.hidden) || Boolean(url) || Boolean(status));
     ui.bar.classList.toggle("quip-desk-floating", !box);
     const paint = box ? "" : getComputedStyle(document.body).backgroundColor;
     if (ui.bar.style.background !== paint) ui.bar.style.background = paint;
