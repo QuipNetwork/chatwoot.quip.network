@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en" xmlns:o="urn:schemas-microsoft-com:office:office">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="x-apple-disable-message-reformatting">
+<meta name="format-detection" content="telephone=no, address=no, email=no, date=no">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>Quip Support</title>
+<!--[if mso]>
+<xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml>
+<![endif]-->
+<style>
+  :root { color-scheme: light dark; supported-color-schemes: light dark; }
+  body, table, td, p, a { -webkit-text-size-adjust: 100%; -ms-text-size-adjust: 100%; }
+  table, td { mso-table-lspace: 0; mso-table-rspace: 0; border-collapse: collapse; }
+  .qs-body { overflow-wrap: anywhere; }
+  .qs-body p { margin: 0 0 16px; }
+  .qs-body ul, .qs-body ol { margin: 0 0 16px; padding-left: 24px; }
+  .qs-body ul { list-style: square; }
+  .qs-body li { margin-bottom: 6px; }
+  .qs-body code { font-family: Menlo, Consolas, monospace; font-size: 14px; overflow-wrap: anywhere; }
+  .qs-body img { max-width: 100%; height: auto; }
+  .qs-body a, .qs-link { color: #09090b !important; text-decoration: underline; }
+  @media only screen and (max-width: 620px) {
+    .qs-outer { padding: 16px 12px !important; }
+    .qs-pad { padding-left: 20px !important; padding-right: 20px !important; }
+  }
+  @media (prefers-color-scheme: dark) {
+    .qs-canvas { background-color: #09090b !important; }
+    .qs-sheet { background-color: #18181b !important; }
+    .qs-footer { background-color: #212124 !important; }
+    .qs-frame, .qs-rule { border-color: #3f3f46 !important; }
+    .qs-body, .qs-muted { color: #d4d4d8 !important; }
+    .qs-strong, .qs-body a, .qs-link { color: #fafafa !important; }
+  }
+  [data-ogsc] .qs-canvas, [data-ogsb] .qs-canvas { background-color: #09090b !important; }
+  [data-ogsc] .qs-sheet, [data-ogsb] .qs-sheet { background-color: #18181b !important; }
+  [data-ogsc] .qs-footer, [data-ogsb] .qs-footer { background-color: #212124 !important; }
+  [data-ogsc] .qs-frame, [data-ogsb] .qs-frame,
+  [data-ogsc] .qs-rule, [data-ogsb] .qs-rule { border-color: #3f3f46 !important; }
+  [data-ogsc] .qs-body, [data-ogsb] .qs-body,
+  [data-ogsc] .qs-muted, [data-ogsb] .qs-muted { color: #d4d4d8 !important; }
+  [data-ogsc] .qs-strong, [data-ogsb] .qs-strong,
+  [data-ogsc] .qs-body a, [data-ogsb] .qs-body a,
+  [data-ogsc] .qs-link, [data-ogsb] .qs-link { color: #fafafa !important; }
+</style>
+</head>
+<body class="qs-canvas" style="margin:0;padding:0;background-color:#fafafa;" bgcolor="#fafafa">
+{%- assign person_name = message.sender_display_name | strip -%}
+{%- assign is_confirmation = false -%}
+{%- if message.text_content contains "received your ticket" -%}{%- assign is_confirmation = true -%}{%- endif -%}
+<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;opacity:0;">{{ message.text_content | strip_html | strip_newlines | truncate: 120 | escape }}&#8199;&#847;&#8199;&#847;&#8199;&#847;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="qs-canvas" style="background-color:#fafafa;" bgcolor="#fafafa">
+<tr><td align="center" class="qs-outer" style="padding:40px 24px 48px;">
+<!--[if mso]><table role="presentation" width="576" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="qs-sheet qs-frame" style="width:100%;max-width:576px;background-color:#fff;border:1px solid #d4d4d8;text-align:left;" bgcolor="#ffffff">
+<tr><td class="qs-pad qs-body" style="padding:32px 36px 0;color:#27272a;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;font-size:16px;line-height:26px;word-wrap:break-word;">
+{{ content_for_layout }}
+</td></tr>
+<tr><td class="qs-pad" style="padding:12px 36px 32px;">
+{% if person_name != "" %}<span class="qs-strong" style="color:#09090b;font:700 20px/26px Georgia,'Times New Roman',serif;">{{ person_name | escape }}</span><br><span class="qs-muted" style="color:#52525c;font:14px/22px -apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;">Quip Support</span>{% else %}<span class="qs-strong" style="color:#09090b;font:700 20px/26px Georgia,'Times New Roman',serif;">Quip Support</span>{% endif %}
+</td></tr>
+<tr><td class="qs-pad qs-footer qs-rule qs-muted" bgcolor="#f4f4f5" style="padding:20px 36px 24px;background-color:#f4f4f5;border-top:1px solid #d4d4d8;color:#52525c;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;font-size:14px;line-height:22px;">
+<p class="qs-strong" style="margin:0 0 8px;color:#09090b;font:700 12px/18px Menlo,Consolas,monospace;letter-spacing:0.4px;">TICKET #{{ conversation.display_id }}</p>
+{% unless is_confirmation %}<p style="margin:0 0 8px;">Reply to this email to add a message to your ticket.</p>{% endunless %}
+<p style="margin:0 0 12px;">Quip support never sends direct messages and never asks for a seed phrase or private key.</p>
+<a class="qs-link" href="https://support.quip.network" style="color:#09090b;text-decoration:underline;">support.quip.network</a>
+</td></tr>
+</table>
+<!--[if mso]></td></tr></table><![endif]-->
+</td></tr>
+</table>
+</body>
+</html>

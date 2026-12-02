@@ -14,6 +14,8 @@ Upstream code is unchanged; this repo holds only what it takes to run it on Flux
 | `images/postgres/` | `pgvector/pgvector:pg16` plus restore-on-empty, a dump loop to Storj, and `dump-now` |
 | `images/redis/` | Stock `redis:7.4-alpine`, unchanged, served from our registry. Every 6 h FluxOS redeploys the whole app if a component's tag has moved upstream, whatever its `@sha256` pin says, so every repotag must be a tag only we write (QUI-2170). `lint-spec.py` enforces it. |
 | `deploy/flux/chatwoot-app-spec.json` | Flux spec template. Secrets are `<placeholders>`, and the filled copy is never committed. |
+| `deploy/desk/` | The support bot's buttons script, served through the `DASHBOARD_SCRIPTS` setting (lives in the database, not the image) |
+| `deploy/email/` | The customer email layout: a database row plus the `branded_email_templates` account feature, both set from the Rails console |
 | `deploy/local/` | Local rehearsal behind an FDM-like edge, with no egress |
 | `scripts/` | `build-and-push.sh` (the whole release path, by hand), `canary.sh` (the weekly canary, below) and `lint-spec.py` |
 | `.gitlab-ci.yml` | The weekly canary only: no push or merge-request pipelines, and nothing that pushes |
