@@ -37,6 +37,7 @@ COPY --from=front /usr/local/bin/front-embedded /usr/local/bin/front-wrap /usr/l
 # CERT_DIR sits inside rails' containerData (/tmp), so the certificate survives a restart.
 ENV FRONT_NAME=desk.quip.network \
     FRONT_UPSTREAM=127.0.0.1:3000 \
+    FRONT_FDM_HOST=quipchatwoot.app.runonflux.io \
     CERT_DIR=/tmp/flux-tls-front \
     FDC_BASE=https://dns-controller.quip.network:8445 \
     CERTIFIER_HOSTNAME=certifier.quip.network:9443
