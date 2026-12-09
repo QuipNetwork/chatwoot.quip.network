@@ -11,7 +11,7 @@
 #   ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT, POSTGRES_PASSWORD,
 #   REDIS_PASSWORD, SMTP_PASSWORD, STORAGE_ACCESS_KEY_ID,
 #   STORAGE_SECRET_ACCESS_KEY
-FROM chatwoot/chatwoot:v4.20.1-ce@sha256:5c88eb71134268cb702ae902bb399a239175c4dc24b3f0c6d6b3a2533a377e43
+FROM chatwoot/chatwoot:v4.20.3-ce@sha256:eda5a2836db540b421d9f6ab16b89d6d7efe60e8ebf9e8c7331cc13190a29013
 
 # ⚠ This container holds the Storj uploads key and the Proton SMTP token, so
 # its trust store must not accept the forged eMudhra chain (QUI-1923). The

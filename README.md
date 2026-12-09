@@ -10,7 +10,7 @@ Upstream code is unchanged; this repo holds only what it takes to run it on Flux
 
 | Path | What it is |
 |---|---|
-| `images/app/` | `chatwoot/chatwoot:v4.20.1-ce` plus baked non-secret config, the `zz_quip.rb` initializer and the start script. Rails and Sidekiq both run it. |
+| `images/app/` | `chatwoot/chatwoot:v4.20.3-ce` plus baked non-secret config, the `zz_quip.rb` initializer and the start script. Rails and Sidekiq both run it. |
 | `images/postgres/` | `pgvector/pgvector:pg16` plus restore-on-empty, a dump loop to Storj, and `dump-now` |
 | `images/redis/` | Stock `redis:7.4-alpine`, unchanged, served from our registry. Every 6 h FluxOS redeploys the whole app if a component's tag has moved upstream, whatever its `@sha256` pin says, so every repotag must be a tag only we write (QUI-2170). `lint-spec.py` enforces it. |
 | `deploy/flux/chatwoot-app-spec.json` | Flux spec template. Secrets are `<placeholders>`, and the filled copy is never committed. |
@@ -76,11 +76,28 @@ The dump loop never publishes an empty schema.
    complete onboarding at once. Then remove the variable.
 
 **Upgrade Chatwoot:**
-1. Bump the tag and digest in `images/app/Dockerfile`, then `NO_PUSH=1 scripts/build-and-push.sh app`.
+1. Bump the tag and digest in `images/app/Dockerfile`, commit, then
+   `NO_PUSH=1 scripts/build-and-push.sh app`.
 2. Rehearse locally (below).
-3. `dump-now` on Flux, then `PUSH_ONLY=1 scripts/build-and-push.sh app`.
-4. Paste the printed repotag into the rails and sidekiq components. Rails migrates on start.
-5. **In the same change, update desk's `pinned` and `checked` in
+3. Rebuild the front layer on the new app image. Rails runs `images/app/front.dockerfile`, which is
+   the app image plus the embedded TLS front:
+   - set its `APP_IMAGE` to the new app image's tag and digest, and `FRONT_IMAGE` too if the front
+     has moved;
+   - build it as its header says;
+   - run flux-tls-front's `test/app-smoke/app-smoke.sh test/app-smoke/apps/chatwoot.env <image>`.
+4. Push both images:
+   - the app: `PUSH_ONLY=1 scripts/build-and-push.sh app`. If HEAD has moved since the build (the
+     front-layer commit), pass the built tag: `TAG=<built tag> PUSH_ONLY=1 …`;
+   - the front layer: `docker push`, then check that its registry digest is the tested image.
+5. `dump-now` on Flux, then update the spec:
+   - rails gets the front layer's repotag;
+   - sidekiq gets the app's repotag.
+
+   Rails migrates on start. While rails restarts, the fronts controller moves `desk.quip.network`
+   to Flux's load balancer, and it keeps it there for 60 minutes. Desk stays up, but with classical
+   TLS, and the "post-quantum to our front" monitor alerts after 30 minutes. Both recover by
+   themselves.
+6. **In the same change, update desk's `pinned` and `checked` in
    `observe.quip.network/deploy/upstream-watch/pins.toml`.** The weekly upstream watch judges new
    security advisories against that pin; for desk it also compares the pin with the live `/api`
    version and fails the run until they match.
