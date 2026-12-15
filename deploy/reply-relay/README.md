@@ -5,6 +5,10 @@ When a user replies, this receiver takes the mail and hands it to Chatwoot's
 built-in relay ingress at `https://desk.quip.network/rails/action_mailbox/relay/inbound_emails`.
 Chatwoot then files it in the conversation that the uuid names.
 
+It also takes mail for `support@reply.quip.network`. Proton forwards
+support@quip.network there, and Chatwoot files it as a new ticket in the
+"Quip Support Email" inbox (inbox 4, QUI-2724).
+
 Chatwoot runs on Flux. Flux only passes web traffic to it, and its IP changes
 when Flux moves it, so it can't be an MX itself. The receiver runs on the
 `developers-portal` droplet (45.55.180.147, Debian 13), which has a fixed IP.
@@ -24,6 +28,12 @@ No mail company sees support mail.
   the account's inbound email feature, and email continuity on each inbox.
   These turn the reply+ Reply-To on. Turn them on only once this receiver works,
   or users' replies bounce.
+- Chatwoot inbox 4 "Quip Support Email": channel email `support@quip.network`,
+  `forward_to_email` = `support@reply.quip.network` (set by rails runner). Chatwoot
+  matches a mail to the inbox by To, Cc or X-Original-To. Proton keeps
+  `To: support@quip.network`; the forward_to_email match catches the rest (Bcc,
+  Proton's forwarding confirmation), which would otherwise be dropped.
+- Proton: support@quip.network forwards to `support@reply.quip.network`.
 
 ## Install
 
@@ -46,7 +56,8 @@ unset PW
 
 ## How it behaves
 
-- **Accepted:** only `reply+<uuid>@reply.quip.network`. Every other recipient is
+- **Accepted:** only `reply+<uuid>@reply.quip.network` and
+  `support@reply.quip.network`. Every other recipient is
   refused during the SMTP handshake, so no bounce is ever sent. The box can't
   send mail anyway: DO blocks outbound 25.
 - **Size:** messages are capped at 25 MB.
@@ -63,9 +74,13 @@ unset PW
 ```sh
 # the recipient rule
 postmap -q 'reply+0b1e2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d@reply.quip.network' pcre:/etc/postfix/chatwoot-recipients.pcre   # OK
-postmap -q 'support@reply.quip.network' pcre:/etc/postfix/chatwoot-recipients.pcre                                     # (nothing)
+postmap -q 'support@reply.quip.network' pcre:/etc/postfix/chatwoot-recipients.pcre                                     # OK
+postmap -q 'foo@reply.quip.network' pcre:/etc/postfix/chatwoot-recipients.pcre                                         # (nothing)
 # a local test delivery all the way to Chatwoot (an unknown uuid is accepted, then dropped by Chatwoot)
 printf 'From: test@example.com\nTo: reply+00000000-0000-4000-8000-000000000000@reply.quip.network\nSubject: relay test\n\nhello\n' |
     sendmail -f test@example.com reply+00000000-0000-4000-8000-000000000000@reply.quip.network
 journalctl -t postfix/pipe -n 5 --no-pager    # expect status=sent, relay=chatwoot
+# the support@ path: a new ticket in "Quip Support Email" (delete it afterwards)
+printf 'From: test@example.com\nTo: support@quip.network\nSubject: support@ relay test\n\nhello\n' |
+    sendmail -f test@example.com support@reply.quip.network
 ```

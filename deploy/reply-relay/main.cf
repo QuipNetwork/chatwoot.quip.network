@@ -2,7 +2,8 @@
 #
 # Receive-only MX for reply.quip.network (host: developers-portal droplet).
 #
-# Chatwoot sends support mail with Reply-To: reply+<conversation-uuid>@reply.quip.network.
+# Chatwoot sends support mail with Reply-To: reply+<conversation-uuid>@reply.quip.network,
+# and Proton forwards support@quip.network to support@reply.quip.network.
 # This Postfix accepts exactly those addresses from the internet and pipes each
 # message to Chatwoot's relay ingress (master.cf: chatwoot). It accepts nothing
 # else over SMTP, relays nothing, and sends nothing off the box: DigitalOcean
@@ -23,12 +24,12 @@ mynetworks = 127.0.0.0/8 [::1]/128
 
 # Local mail (cron, root) still lands in /var/mail on the box. SMTP clients
 # can't reach these mailboxes: smtpd_recipient_restrictions below only lets
-# reply+<uuid>@reply.quip.network through.
+# the addresses in chatwoot-recipients.pcre through.
 mydestination = $myhostname, localhost
 alias_maps = hash:/etc/aliases
 alias_database = hash:/etc/aliases
 
-# The one domain we take mail for, and the one address shape in it.
+# The one domain we take mail for, and the addresses in it.
 relay_domains = reply.quip.network
 relay_recipient_maps = pcre:/etc/postfix/chatwoot-recipients.pcre
 transport_maps = texthash:/etc/postfix/chatwoot-transport
