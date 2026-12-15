@@ -77,10 +77,11 @@ postmap -q 'reply+0b1e2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d@reply.quip.network' pcre:
 postmap -q 'support@reply.quip.network' pcre:/etc/postfix/chatwoot-recipients.pcre                                     # OK
 postmap -q 'foo@reply.quip.network' pcre:/etc/postfix/chatwoot-recipients.pcre                                         # (nothing)
 # a local test delivery all the way to Chatwoot (an unknown uuid is accepted, then dropped by Chatwoot)
-printf 'From: test@example.com\nTo: reply+00000000-0000-4000-8000-000000000000@reply.quip.network\nSubject: relay test\n\nhello\n' |
+printf 'From: test@example.com\nTo: reply+00000000-0000-4000-8000-000000000000@reply.quip.network\nSubject: relay test\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\n\nhello\n' |
     sendmail -f test@example.com reply+00000000-0000-4000-8000-000000000000@reply.quip.network
 journalctl -t postfix/pipe -n 5 --no-pager    # expect status=sent, relay=chatwoot
-# the support@ path: a new ticket in "Quip Support Email" (delete it afterwards)
-printf 'From: test@example.com\nTo: support@quip.network\nSubject: support@ relay test\n\nhello\n' |
+# the support@ path: a new ticket in "Quip Support Email" (delete it afterwards).
+# Keep the Content-Type line: without it Chatwoot files the ticket with an empty body.
+printf 'From: test@example.com\nTo: support@quip.network\nSubject: support@ relay test\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\n\nhello\n' |
     sendmail -f test@example.com support@reply.quip.network
 ```
