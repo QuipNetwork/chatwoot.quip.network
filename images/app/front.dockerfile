@@ -16,20 +16,27 @@
 # Build (amd64, like every Flux image), from an empty context:
 #   BUILDX_BUILDER=default docker build --platform linux/amd64 --provenance=false --sbom=false \
 #     -f images/app/front.dockerfile -t <registry>:<app tag>-front <empty dir>
-ARG FRONT_IMAGE=registry.gitlab.com/quip-infra/flux-tls-front:headers-a4fbc29@sha256:b1777d77d3b50e61dbdb1ab394308eb550a5f031b8b3c509e43e7faa1a50545a
+ARG FRONT_IMAGE=registry.gitlab.com/quip-infra/flux-tls-front:go1275-be78de4@sha256:6567a2a9a00db532b0f313a364660e9ea6f25f5b315368d2a44817d8ba8325c2
 ARG APP_IMAGE=registry.gitlab.com/quip.network/chatwoot.quip.network:app-v4.20.3-ce-5075b5d-amd64@sha256:5084442de50772ebbd0a1078ad0dbd11f299c2638ba157a3e43e708e4712cf94
 FROM ${FRONT_IMAGE} AS front
 
 FROM ${APP_IMAGE}
-# Alpine's nginx for the front. The checks fail the build unless it is linked against
-# OpenSSL 3.5 or newer (ML-KEM) and accepts `resolve` on an upstream server (1.27.3+).
-# The last check: Alpine 3.23's nginx is at least 1.28.3-r10, the release with every 2026 fix in
-# Alpine's security database (the 11-18 release and CVE-2026-132779).
-RUN apk add --no-cache nginx openssl curl bind-tools gettext-envsubst \
+# nginx for the front comes from nginx.org's own Alpine repository (stable line): Alpine 3.23
+# ships 1.28.3, with none of the six fixes of 2026-12-09. The signing key must match the
+# one the official nginx image pins (NGINX_SIGNER_SHA512), or the build fails. The checks fail
+# the build unless nginx is linked against OpenSSL 3.5 or newer (ML-KEM), accepts `resolve`
+# on an upstream server (1.27.3+), and is at least NGINX_PKG.
+ARG NGINX_PKG=1.30.9-r1
+ARG NGINX_SIGNER_SHA512=e09fa32f0a0eab2b879ccbbc4d0e4fb9751486eedda75e35fac65802cc9faa266425edf83e261137a2f4d16281ce2c1a5f4502930fe75154723da014214f0655
+RUN apk add --no-cache curl \
+ && curl -fsS -o /etc/apk/keys/nginx_signing.rsa.pub https://nginx.org/keys/nginx_signing.rsa.pub \
+ && echo "$NGINX_SIGNER_SHA512 */etc/apk/keys/nginx_signing.rsa.pub" | sha512sum -c - \
+ && echo "@nginx https://nginx.org/packages/alpine/v$(cut -d. -f1,2 /etc/alpine-release)/main" >> /etc/apk/repositories \
+ && apk add --no-cache "nginx@nginx=$NGINX_PKG" openssl bind-tools gettext-envsubst \
  && nginx -V 2>&1 | grep -Eq '^built with OpenSSL (3\.([5-9]|[1-9][0-9])|[4-9])\.' \
  && printf 'events {}\nhttp { resolver 127.0.0.11; upstream u { zone u 64k; server 127.0.0.1:1 resolve; } }\n' > /tmp/front-check.conf \
  && nginx -t -q -c /tmp/front-check.conf && rm /tmp/front-check.conf \
- && [ "$(apk version -t "$(apk list --installed nginx | cut -d' ' -f1 | sed 's/^nginx-//')" 1.28.3-r10)" != '<' ]
+ && [ "$(apk version -t "$(apk list --installed nginx | cut -d' ' -f1 | sed 's/^nginx-//')" "$NGINX_PKG")" != '<' ]
 COPY --from=front /usr/local/bin/certifier /usr/local/bin/certifier
 COPY --from=front /usr/local/lib/front/ /usr/local/lib/front/
 COPY --from=front /etc/nginx/front-templates/ /etc/nginx/front-templates/
