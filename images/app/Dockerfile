@@ -56,12 +56,16 @@ ENV NODE_ENV=production \
     RAILS_LOG_TO_STDOUT=true \
     LOG_LEVEL=info \
     QUIP_MEMORY_WARN_PERCENT=80 \
-    QUIP_HANDBOOK_UPSTREAM=https://quip-support-bot.fly.dev
+    QUIP_HANDBOOK_UPSTREAM=https://quip-support-bot.fly.dev \
+    QUIP_SUPPORT_ACCOUNT_ID=1
 
 COPY quip_memory_watch.rb /app/config/quip_memory_watch.rb
 COPY quip_handbook_proxy.rb /app/config/quip_handbook_proxy.rb
 COPY quip_email_reply.rb /app/config/quip_email_reply.rb
 COPY zz_quip.rb /app/config/initializers/zz_quip.rb
+# Brent's file, unchanged, from quip-support-bot desk/email/ (branch chatwoot,
+# 3c00a46). The email templates in the database need it: deploy/email/README.md.
+COPY quip_reply_batch.rb /app/config/initializers/quip_reply_batch.rb
 COPY quip-rails-start.sh /usr/local/bin/quip-rails-start.sh
 RUN chmod +x /usr/local/bin/quip-rails-start.sh
 

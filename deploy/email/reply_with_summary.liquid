@@ -1,0 +1,11 @@
+{% for reply in quip_messages %}
+{% for paragraph in reply.paragraphs %}
+<p style="margin:0 0 16px;">{{ paragraph | escape | newline_to_br }}</p>
+{% endfor %}
+{% if reply.survey_url %}
+<p style="margin:0 0 16px;"><a href="{{ reply.survey_url | escape }}" style="color:#09090b;text-decoration:underline;">Rate your support experience</a></p>
+{% endif %}
+{% for file in reply.attachments %}
+<p style="margin:0 0 16px;"><a href="{{ file.url | escape }}" style="color:#09090b;text-decoration:underline;">{{ file.name | escape }}</a></p>
+{% endfor %}
+{% endfor %}
