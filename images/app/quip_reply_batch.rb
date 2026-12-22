@@ -38,11 +38,13 @@ module QuipReplyBatch
     super.merge(quip_messages: @quip_messages, quip_signer: @quip_signer)
   end
 
-  # Only plain strings and arrays go to Liquid. Escape at the point of use in each content template.
+  # Only plain strings and arrays go to Liquid. 'html' is ready to print; the templates escape the rest.
   def quip_message(message)
     survey = message.template? && message.input_csat?
     {
-      'paragraphs' => survey ? [] : message.content.to_s.strip.split(/\r?\n[ \t]*\r?\n+/),
+      # Replies are stored as Markdown (the editor also backslash-escapes plain text). This is
+      # the renderer Chatwoot's own emails use: it drops raw HTML and unsafe link schemes.
+      'html' => survey ? '' : ChatwootMarkdownRenderer.new(message.content.to_s.strip).render_message(hardbreaks: true).to_s,
       'survey_url' => survey ? @conversation.csat_survey_link : nil,
       'attachments' => message.attachments.map do |attachment|
         url = attachment.file_url

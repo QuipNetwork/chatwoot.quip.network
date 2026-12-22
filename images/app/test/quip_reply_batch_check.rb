@@ -24,4 +24,15 @@ check('attached in front of the mailer', mailer.ancestors.index(QuipReplyBatch) 
 
   check("#{name}: upstream takes the same arguments", upstream.arity, arity)
 end
+
+# A reply is stored as Markdown, and reaches the template as finished HTML.
+Reply = Struct.new(:content, :attachments) { def template? = false }
+def html(content)
+  ConversationReplyMailer.allocate.send(:quip_message, Reply.new(content, [])).fetch('html')
+end
+check('bold and link', html('**Restart**, see [the guide](https://example.com/a)'),
+      %(<p><strong>Restart</strong>, see <a href="https://example.com/a">the guide</a></p>\n))
+check("the editor's backslashes", html("1\\. Open quip\\_app\nthen wait"), "<p>1. Open quip_app<br />\nthen wait</p>\n")
+check('raw HTML and script links', html('<script>x</script> [y](javascript:z)').match?(/<script|javascript:/), false)
+check('no text (attachment only)', html(nil), '')
 puts 'quip_reply_batch check: ok'
