@@ -1,30 +1,27 @@
-# Email layout for support emails
+# Email templates for support emails
 
-`letter-layout.liquid` is the layout Chatwoot wraps around the emails it sends customers: ticket confirmations,
-agent replies and follow-ups. Chatwoot puts the message where the layout says `{{ content_for_layout }}`. The
-layout then signs it with the sender's name over "Quip Support" (just "Quip Support" when no person sent it), and
-adds a footer with the ticket number, a safety line and a link to support.quip.network.
+What customers get from desk.quip.network: ticket confirmations, agent replies and follow-ups. Each email holds
+only the new messages, signed by the agent who wrote last (just "Quip Support" for the confirmation). The footer
+has the ticket number, a safety line and a link to support.quip.network.
 
-The file comes from the support bot repo (`quip-support-bot`, branch `chatwoot`, `desk/email/`, commit
-a22be7d). Brent owns the design. This copy is the one installed on desk.quip.network since 2026-12-02:
-5,372 bytes, sha256 `766d4d45c71f6ff38a3d3887da696560fcf20ccf12d723ba19f59165aafd8df4`.
+Brent owns the design. The files come from the support bot repo (`quip-support-bot`, branch `chatwoot`,
+`desk/email/`, commit 3c00a46). One change is ours: replies are rendered as Markdown, because that is how Chatwoot
+stores them. As plain text, customers saw `**bold**` and `[text](url)`.
 
-## Where it lives
+## The two halves
 
-Not in the image. It is a row in Chatwoot's database, plus a switch on the account:
-
-| What | Value |
+| Part | Where it lives |
 | --- | --- |
-| `email_templates` row | id 1: account 1, no inbox, name `base`, type `layout`, locale `en` |
-| Account feature | `branded_email_templates` on account 1 |
+| `images/app/quip_reply_batch.rb` | In the app image: picks the new messages and hands them to the templates |
+| `letter-layout.liquid` | `email_templates` row `base`, type `layout` |
+| `reply_with_summary.liquid`, `reply_without_summary.liquid` | Rows `conversation_reply_mailer/<file name>`, type `content` |
+| Account feature `branded_email_templates` | Account 1. Without it, Chatwoot ignores the layout |
 
-Both are needed (checked in the v4.20.1 source: `ConversationReplyMailer#choose_layout`,
-`EmailTemplates::DbResolverService`). With the feature off, Chatwoot ignores the row: replies on form tickets
-use its built-in layout, and replies after the customer has emailed us get no layout at all. The feature is off by
-default, and the community edition has no screen to switch it, so it's set from the Rails console.
+The rows are for account 1, no inbox, locale `en`. **The two reply templates need the initializer.** Without it they
+send emails with no message in them. So the image goes first when installing, and the rows go first when rolling back.
 
-Restoring the database from a backup older than 2026-12-02, or starting a fresh one, loses both. Emails then
-quietly go back to Chatwoot's own look. Install again as below.
+Restoring the database from before the install, or starting a fresh one, loses the rows and the feature. Emails then
+quietly go back to Chatwoot's own look. Install again as below. The feature has no screen in the community edition.
 
 ## What else it changes
 
@@ -39,34 +36,31 @@ The sign-off name is the sending agent's display name in desk (`available_name`)
 
 ## Installing or updating it (Keith)
 
-In the Flux terminal of `quipchatwoot`, rails component, from `/app`. The runner downloads the file from this
-repo, refuses it unless the hash matches, switches the feature on and saves the layout:
+Both `rails` and `sidekiq` must already run an image with the initializer; sidekiq sends the emails. Then, in the
+Flux terminal of `quipchatwoot`, `rails` component, from `/app`:
 
 ```sh
-bundle exec rails runner 'require "net/http"; require "digest"; b = Net::HTTP.get(URI("https://gitlab.com/quip.network/chatwoot.quip.network/-/raw/<commit>/deploy/email/letter-layout.liquid")).force_encoding("UTF-8"); raise "sha mismatch" unless Digest::SHA256.hexdigest(b) == "<sha256>"; a = Account.find(1); a.enable_features!(:branded_email_templates); EmailTemplate.update_account_branded_layout!(account: a, body: b); t = EmailTemplate.account_branded_layout_template_for(a); p [t.id, t.body.length, a.reload.feature_enabled?(:branded_email_templates)]'
+bundle exec rails runner 'require "net/http"; require "digest"; base = "https://gitlab.com/quip.network/chatwoot.quip.network/-/raw/<commit>/deploy/email"; raise "initializer missing" unless ConversationReplyMailer < QuipReplyBatch; a = Account.find(QuipReplyBatch::ACCOUNT_ID); raise "email continuity is off" unless a.feature_enabled?(:email_continuity_on_api_channel); raise "branded templates are off" unless a.feature_enabled?(:branded_email_templates); rows = [["base", :layout, "letter-layout", "1de0f3e2fb3ccb9042b112d6a4b703f9c3af8290ceb08a9ae4658d44a321080b"], ["conversation_reply_mailer/reply_with_summary", :content, "reply_with_summary", "2205dece0e49954797a228e009efa48b20534f5d7dc45555da50f114a222f46d"], ["conversation_reply_mailer/reply_without_summary", :content, "reply_without_summary", "2205dece0e49954797a228e009efa48b20534f5d7dc45555da50f114a222f46d"]].map { |n, t, f, sha| b = Net::HTTP.get(URI("#{base}/#{f}.liquid")).force_encoding("UTF-8"); raise "sha mismatch: #{f}" unless Digest::SHA256.hexdigest(b) == sha; [n, t, b] }; EmailTemplate.transaction { rows.each { |n, t, b| EmailTemplate.find_or_initialize_by(account: a, inbox: nil, name: n, template_type: t, locale: :en).update!(body: b) } }; p EmailTemplate.where(account: a).order(:id).map { |r| [r.id, r.name, r.template_type, r.body.bytesize] }'
 ```
 
-Use the commit that holds the version you mean, and that file's sha256. It should print the row id, the file's
-length in bytes and `true`. `enable_features!` saves with a plain `save`, which fails silently; the `true` is the
-check that it worked. Chatwoot validates the body as it saves: the Liquid has to parse, and it must contain
-`{{ content_for_layout }}`.
+Use the commit that holds the version you mean. If a template changed, update its sha256 (the two reply files are
+identical). The command writes nothing if the initializer, a feature or a hash is wrong. It prints the three rows
+with their size in bytes. The change takes effect on the next email, with no restart.
 
-The change takes effect on the next email. No restart or spec update is needed.
+To check it, reply on a test ticket (#24, "Relay Test (Keith)") and look at the email, then answer it and see that
+the answer lands in the same ticket.
 
-To check it, reply on a test ticket (#24, "Relay Test (Keith)") and look at the email: From "Quip Support", the sign-off,
-and the footer with the ticket number.
+## Rolling back
 
-## Turning it off
+This puts back the layout used from 2026-12-02 and removes the two reply templates. Run it **before** going back to
+an image without the initializer:
 
 ```sh
-bundle exec rails runner 'a = Account.find(1); a.disable_features!(:branded_email_templates); p a.reload.feature_enabled?(:branded_email_templates)'
+bundle exec rails runner 'require "net/http"; require "digest"; b = Net::HTTP.get(URI("https://gitlab.com/quip.network/chatwoot.quip.network/-/raw/ef55abc/deploy/email/letter-layout.liquid")).force_encoding("UTF-8"); raise "sha mismatch" unless Digest::SHA256.hexdigest(b) == "766d4d45c71f6ff38a3d3887da696560fcf20ccf12d723ba19f59165aafd8df4"; a = Account.find(1); EmailTemplate.transaction { EmailTemplate.where(account: a, inbox: nil, template_type: :content, name: %w[conversation_reply_mailer/reply_with_summary conversation_reply_mailer/reply_without_summary]).destroy_all; EmailTemplate.update_account_branded_layout!(account: a, body: b) }; p EmailTemplate.where(account: a).order(:id).map { |r| [r.id, r.name, r.template_type, r.body.bytesize] }'
 ```
-
-The next email uses Chatwoot's own look again. The row stays and does nothing while the feature is off. To
-delete it as well: `EmailTemplate.update_account_branded_layout!(account: Account.find(1), body: nil)`.
 
 ## After a Chatwoot upgrade
 
-Send a test reply on #24 as above. If the email comes out in Chatwoot's own look, check that the feature is still
-on and the row still exists. Then check `choose_layout` and the DB resolver in the new version's source: this
-feature is new in 4.20.1, and could still change.
+`scripts/build-and-push.sh app` checks that the initializer still fits the new version's mailer. Then send a test
+reply on #24 as above. If the email comes out in Chatwoot's own look, check that the feature is still on and the rows
+still exist, then check `choose_layout` and the DB resolver in the new version's source.
