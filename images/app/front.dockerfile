@@ -17,7 +17,7 @@
 #   BUILDX_BUILDER=default docker build --platform linux/amd64 --provenance=false --sbom=false \
 #     -f images/app/front.dockerfile -t <registry>:<app tag>-front <empty dir>
 ARG FRONT_IMAGE=registry.gitlab.com/quip-infra/flux-tls-front:hsts-3845e78@sha256:a5cc0707a1c3a532e7b469774002cbdff2f24d0a2ff46d3758898c8b0fc92c80
-ARG APP_IMAGE=registry.gitlab.com/quip.network/chatwoot.quip.network:app-v4.20.3-ce-5075b5d-amd64@sha256:5084442de50772ebbd0a1078ad0dbd11f299c2638ba157a3e43e708e4712cf94
+ARG APP_IMAGE=registry.gitlab.com/quip.network/chatwoot.quip.network:app-v4.20.3-ce-8c644c1-amd64@sha256:2811bb8d94b540119a04a4b1e8a1f9b2990985975d6cfd0b7ff3a034dd8dd967
 FROM ${FRONT_IMAGE} AS front
 
 FROM ${APP_IMAGE}
