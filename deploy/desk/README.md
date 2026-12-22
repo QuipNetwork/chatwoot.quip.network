@@ -6,6 +6,9 @@ every role: agents have no Help Center item, so it no longer hangs off that one)
 new tab. Its address is `handbookUrl` in `CFG`: `https://desk.quip.network/handbook`. A reverse-proxy rule on the
 Chatwoot host sends `desk.quip.network/handbook*` to the bot, which shows the page only to people signed in to our
 Chatwoot account (it checks their Chatwoot session cookie). The bot's old `/team` address redirects there.
+Chatwoot administrators also get **Support reports** under it (`reportsUrl` in `CFG`), which opens
+`/handbook/reports`. The bot checks the role again, and the page also has a link from the handbook, so it works
+without this script. If the role can't be read, the item isn't shown.
 
 | Who | Buttons |
 | --- | --- |
@@ -40,7 +43,7 @@ half a second later.
 ## Installing it (Keith)
 
 Chatwoot has an installation setting, `DASHBOARD_SCRIPTS`, whose contents are added to the end of every page
-of the agent app (checked in the v4.19.1 and v4.20.1 source: `dashboard_controller.rb` and `layouts/vueapp.html.erb`).
+of the agent app (checked in the v4.20.1 source: `dashboard_controller.rb` and `layouts/vueapp.html.erb`).
 
 - Set `DASHBOARD_SCRIPTS` to the contents of `quip-desk.js`, wrapped in a `<script>` tag.
 - The screen that edits this setting is in Chatwoot's Enterprise code, so on our community edition it has
@@ -58,7 +61,8 @@ signed-in session, so it should only ever change when someone with access to Cha
 | The `reply-box` class on the reply box | Where the row sits. If it's missing, the row floats at the top right instead |
 | The page's own copy of the ticket, teams and macros (its store) | Showing the row at once. If it can't be read, the row asks the API instead: the same buttons, about half a second later |
 | A team named `triage` | Who sees the engineering buttons |
-| The left sidebar's list (`aside nav > ul`, v4.19) | Where the Handbook item goes. If it's missing, no Handbook item is added |
+| The left sidebar's list (`aside nav > ul`, v4.20.1) | Where the Handbook and Support reports items go. If it's missing, neither is added |
+| The signed-in person's `role` on the account (`getCurrentUser` in the page's store, else `GET /api/v1/profile`) | Who sees Support reports |
 | The reply box's `is-private` class, its Reply / Private Note switch, and its ProseMirror editor | Use draft: switching to Reply and putting the draft in. If any of these change, Use draft copies the draft instead |
 | `data-message-id` on each message row | Hiding answered command notes. Without it, rows are matched to messages in order |
 | The bot's notes laying out a draft as `**Suggested reply**` between `---` lines | Which ticket shows Use draft, and the text it puts in |
