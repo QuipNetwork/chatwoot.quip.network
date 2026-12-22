@@ -47,8 +47,13 @@ Use the commit that holds the version you mean. If a template changed, update it
 identical). The command writes nothing if the initializer, a feature or a hash is wrong. It prints the three rows
 with their size in bytes. The change takes effect on the next email, with no restart.
 
-To check it, reply on a test ticket (#24, "Relay Test (Keith)") and look at the email, then answer it and see that
-the answer lands in the same ticket.
+To check it, send a test ticket from the form at support.quip.network, marked as a test so the team ignores it:
+
+1. Wait about 2 minutes for the confirmation email. A reply sent sooner goes into the same email.
+2. Reply from desk with a bold word and a link. The email should hold only that reply, with the formatting intact.
+3. Answer that email. The answer should land in the same ticket, without the quoted text. Then resolve the ticket.
+
+Last checked in production on 2026-12-22, on Chatwoot 4.20.3.
 
 ## Rolling back
 
@@ -62,5 +67,5 @@ bundle exec rails runner 'require "net/http"; require "digest"; b = Net::HTTP.ge
 ## After a Chatwoot upgrade
 
 `scripts/build-and-push.sh app` checks that the initializer still fits the new version's mailer. Then send a test
-reply on #24 as above. If the email comes out in Chatwoot's own look, check that the feature is still on and the rows
+ticket as above. If the email comes out in Chatwoot's own look, check that the feature is still on and the rows
 still exist, then check `choose_layout` and the DB resolver in the new version's source.
