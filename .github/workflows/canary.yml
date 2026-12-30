@@ -1,7 +1,6 @@
 name: Canary
 
-# Weekly only. GitLab schedules this in the UI and does not record the hour.
-# Monday 08:00 UTC is the stand-in. workflow_dispatch replaces CANARY=1.
+# Weekly, plus by hand. workflow_dispatch replaces CANARY=1.
 # GitLab sized the microVM with FC_VCPUS=7 and FC_MEM=12288. The runner is
 # already started, so this workflow does not apply those values. The runner
 # needs at least 7 vCPU and 12 GiB, plus bash, git, Python 3, curl, OpenSSL,
@@ -9,7 +8,8 @@ name: Canary
 
 on:
   schedule:
-    - cron: "0 8 * * 1"
+    # Tuesday 03:00 KST.
+    - cron: "0 18 * * 1"
   workflow_dispatch:
 
 permissions: {}
