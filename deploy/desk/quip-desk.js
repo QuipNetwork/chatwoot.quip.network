@@ -6,6 +6,7 @@
 // the Triage team, file a new engineering issue (in a box holding the title the bot drafted, to edit first),
 // attach to one, accept or reject the bot's match, undo, and hand back. On every page it
 // adds a Handbook item to the left sidebar, opening the support team's handbook (the bot's /handbook page, which desk.quip.network proxies to the bot; it shows only to people signed in to Chatwoot).
+// Administrators also get a Support reports item under it (/handbook/reports).
 //
 // A click does what the person could do by hand, through Chatwoot's own API with their own session: it adds
 // a private note (the bot reads `/eng ...` notes, and checks who wrote them) or runs one of the macros. The
@@ -46,11 +47,14 @@
     // The support team's handbook. The Chatwoot host proxies /handbook* to the bot, and the bot checks the
     // reader's Chatwoot sign-in cookie, so it has to be opened on this host, not on the bot's own address.
     handbookUrl: "https://desk.quip.network/handbook",
+    // The support reports, for administrators only (the bot checks that too).
+    reportsUrl: "https://desk.quip.network/handbook/reports",
     // The shared queue: a "Needs reply" folder (a Chatwoot custom filter) of open tickets with the needs-reply label.
     // Folders belong to one person and only they can make one, so the script makes it for whoever is signed in.
     folder: { name: "Needs reply", label: "needs-reply", status: "open" },
   };
   const NAV_ID = "quip-desk-handbook";
+  const REPORTS_ID = "quip-desk-reports";
   const BAR_ID = "quip-desk-bar";
   const STYLE_ID = "quip-desk-style";
   const CSS = `
@@ -75,9 +79,9 @@
 @media (prefers-reduced-motion:reduce){#${BAR_ID} button{transition:none}#${BAR_ID} button:active{transform:none}}
 @media (pointer:coarse){#${BAR_ID} button,#${BAR_ID} .quip-desk-link{min-height:44px;min-width:44px}#${BAR_ID} input{min-height:44px}}
 @media (pointer:coarse),(max-width:640px){#${BAR_ID} input{font-size:16px;flex-basis:100%}}
-#${NAV_ID}>a{display:flex;align-items:center;gap:8px;min-height:32px;padding:0 8px;border-radius:8px;color:inherit;text-decoration:none}
-#${NAV_ID}>a:hover{background:color-mix(in srgb,currentColor 8%,transparent)}
-@media (pointer:coarse){#${NAV_ID}>a{min-height:44px}}
+#${NAV_ID}>a,#${REPORTS_ID}>a{display:flex;align-items:center;gap:8px;min-height:32px;padding:0 8px;border-radius:8px;color:inherit;text-decoration:none}
+#${NAV_ID}>a:hover,#${REPORTS_ID}>a:hover{background:color-mix(in srgb,currentColor 8%,transparent)}
+@media (pointer:coarse){#${NAV_ID}>a,#${REPORTS_ID}>a{min-height:44px}}
 `;
   const lower = (v) => String(v || "").toLowerCase();
 
@@ -356,7 +360,7 @@
 
   const pause = (ms) => new Promise((r) => setTimeout(r, ms));
   const flat = (t) => String(t || "").replace(/\s+/g, " ").trim();
-  /** The reply box's editor (ProseMirror in Chatwoot v4.19). */
+  /** The reply box's editor (ProseMirror in Chatwoot v4.20.1). */
   const editorEl = () => document.querySelector(".reply-box .ProseMirror[contenteditable='true'], .reply-box [contenteditable='true']");
   const isNoteMode = () => {
     const box = document.querySelector(".reply-box");
@@ -364,7 +368,7 @@
   };
 
   /**
-   * Switches the reply box from Private note to Reply. Chatwoot v4.19's switch is one button holding both words
+   * Switches the reply box from Private note to Reply. Chatwoot v4.20.1's switch is one button holding both words
    * that flips the mode on each click; its reply box has the class is-private while in note mode.
    */
   async function toReplyMode() {
@@ -381,7 +385,7 @@
 
   /**
    * Whether the reply box holds something a mode switch would drop: attachment previews (each a w-[15rem] chip in
-   * v4.19, or an image or file thumbnail outside the editor) or the audio recorder. Anything outside the editor and
+   * v4.20.1, or an image or file thumbnail outside the editor) or the audio recorder. Anything outside the editor and
    * this row counts, so it errs on the side of asking.
    */
   function hasPending() {
@@ -443,7 +447,7 @@
       if (!draft) return say("Couldn't find the bot's suggested reply. Click Ask bot for a new one.");
     }
     // Switching from a private note to Reply drops what's attached to the note, or a recording in progress
-    // (Chatwoot v4.19, ReplyBox setReplyMode), so ask first.
+    // (Chatwoot v4.20.1, ReplyBox setReplyMode), so ask first.
     if (isNoteMode() && hasPending() && !window.confirm("Switching to Reply removes the file or recording attached to your private note. Continue?")) return;
     try {
       if (!(await toReplyMode())) throw new Error("mode");
@@ -627,34 +631,77 @@
   const BOOK_ICON =
     '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>';
 
+  const CHART_ICON =
+    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M3 3v18h18"/><path d="M8 17v-5"/><path d="M13 17V7"/><path d="M18 17v-8"/></svg>';
+
+  let role = null; // { key, at, admin }: the last answer from the API, for one account and person
   /**
-   * A Handbook item at the end of the left sidebar's top-level list (Chatwoot v4.19: aside > nav > ul), for every
-   * role: agents don't have Help Center, so it can't hang off that. Opens in a new tab. Collapsed sidebar: the icon
-   * only. If the sidebar has no list, nothing is added.
+   * Whether the person is an administrator of this account: from Chatwoot's page, else its API (asked at most once in
+   * cacheMs). Anything unknown is no.
    */
-  function sidebarLink() {
+  function isAdmin(account) {
+    const user = known("getCurrentUser");
+    const roleIn = (u) => ((Array.isArray(u.accounts) ? u.accounts : []).find((a) => a && String(a.id) === account) || {}).role;
+    if (user && roleIn(user)) return roleIn(user) === "administrator";
+    const s = session();
+    if (!s) return false;
+    const key = `${account}:${s.uid}`;
+    if (!role || role.key !== key || Date.now() - role.at > CFG.cacheMs) {
+      const asked = { key, at: Date.now(), admin: false };
+      role = asked;
+      safely(async () => {
+        asked.admin = roleIn((await api("GET", "/profile")) || {}) === "administrator";
+        if (asked.admin) schedule();
+      });
+    }
+    return role.admin;
+  }
+
+  /**
+   * The items at the end of the left sidebar's top-level list (Chatwoot v4.20.1: aside > nav > ul): Handbook for every
+   * role (agents don't have Help Center, so it can't hang off that), then Support reports for administrators. Each
+   * opens in a new tab. Collapsed sidebar: the icons only. If the sidebar has no list, nothing is added.
+   */
+  function sidebarLinks() {
     const list = document.querySelector("aside nav > ul");
     if (!list) return;
     const nav = list.parentElement;
-    const collapsed = Boolean(nav && nav.classList.contains("px-1"));
-    let li = document.getElementById(NAV_ID);
-    if (li && li.parentElement === list && li === list.lastElementChild && li.dataset.collapsed === String(collapsed)) return;
+    const collapsed = String(Boolean(nav && nav.classList.contains("px-1")));
+    const items = [sidebarItem(NAV_ID, collapsed, "Handbook", CFG.handbookUrl, "Support handbook: training videos and rules", BOOK_ICON)];
+    let admin = false;
+    try {
+      admin = isAdmin((location.pathname.match(/\/app\/accounts\/(\d+)/) || [])[1]);
+    } catch {
+      // Not known to be an administrator: not shown.
+    }
+    const old = document.getElementById(REPORTS_ID);
+    if (admin) items.push(sidebarItem(REPORTS_ID, collapsed, "Support reports", CFG.reportsUrl, "Support reports: what users run into, and the team's activity", CHART_ICON));
+    else if (old) old.remove();
+    // Moved only when they aren't already last, in order: every move wakes the observer that calls this.
+    const last = [...list.children].slice(-items.length);
+    if (items.some((li, i) => li !== last[i])) list.append(...items);
+  }
+
+  /** One sidebar item, made once and redrawn only when the sidebar collapses or opens. */
+  function sidebarItem(id, collapsed, label, href, title, icon) {
+    let li = document.getElementById(id);
+    if (li && li.dataset.collapsed === collapsed) return li;
     if (!li) {
       li = document.createElement("li");
-      li.id = NAV_ID;
+      li.id = id;
       li.style.listStyle = "none";
     }
-    li.dataset.collapsed = String(collapsed);
+    li.dataset.collapsed = collapsed;
     const a = document.createElement("a");
-    a.href = CFG.handbookUrl;
+    a.href = href;
     a.target = "_blank";
     a.rel = "noopener";
-    a.title = "Support handbook: training videos and rules";
-    a.setAttribute("aria-label", "Handbook (opens in a new tab)");
-    a.innerHTML = BOOK_ICON + (collapsed ? "" : '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Handbook</span>');
-    if (collapsed) a.style.justifyContent = "center";
+    a.title = title;
+    a.setAttribute("aria-label", `${label} (opens in a new tab)`);
+    a.innerHTML = icon + (collapsed === "true" ? "" : `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${label}</span>`);
+    if (collapsed === "true") a.style.justifyContent = "center";
     li.replaceChildren(a);
-    list.append(li);
+    return li;
   }
 
   /** An issue's title for a picker button: whole up to 60 characters, else cut at a word with "...". */
@@ -683,7 +730,7 @@
    * The buttons work by leaving a "/eng ..." or "/bot" private note for the bot, which answers with a note ending
    * "(ref <the command's id>)". Once answered, the command note means nothing to whoever reads the ticket later, so
    * it's hidden. One the bot hasn't answered stays in view, so a lost command can be seen. Rows are joined to
-   * Chatwoot's own copy of the messages by their data-message-id (v4.19); a page without those ids falls back to
+   * Chatwoot's own copy of the messages by their data-message-id (v4.20.1); a page without those ids falls back to
    * matching command rows in order, newest last. Without Chatwoot's copy nothing is hidden. Only private notes whose
    * whole text is one command are hidden: /bot, one word after /eng, /eng accept and a key, or /eng new and a title.
    */
@@ -734,7 +781,7 @@
     }
   };
 
-  /** The folder's filter, in Chatwoot v4.19.1's custom filter format (query.payload, as its own Filter UI saves it). */
+  /** The folder's filter, in Chatwoot v4.20.1's custom filter format (query.payload, as its own Filter UI saves it). */
   const folderQuery = () => ({
     payload: [
       { attribute_key: "status", filter_operator: "equal_to", values: [CFG.folder.status], query_operator: "and" },
@@ -776,7 +823,7 @@
   }
 
   function draw() {
-    safely(sidebarLink);
+    safely(sidebarLinks);
     safely(hideCommands);
     const acct = (location.pathname.match(/\/app\/accounts\/(\d+)/) || [])[1];
     if (acct && !folderChecked.has(acct)) {
