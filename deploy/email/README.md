@@ -43,7 +43,7 @@ In the Flux terminal of `quipchatwoot`, rails component, from `/app`. The runner
 repo, refuses it unless the hash matches, switches the feature on and saves the layout:
 
 ```sh
-bundle exec rails runner 'require "net/http"; require "digest"; b = Net::HTTP.get(URI("https://gitlab.com/quip.network/chatwoot.quip.network/-/raw/<commit>/deploy/email/letter-layout.liquid")).force_encoding("UTF-8"); raise "sha mismatch" unless Digest::SHA256.hexdigest(b) == "<sha256>"; a = Account.find(1); a.enable_features!(:branded_email_templates); EmailTemplate.update_account_branded_layout!(account: a, body: b); t = EmailTemplate.account_branded_layout_template_for(a); p [t.id, t.body.length, a.reload.feature_enabled?(:branded_email_templates)]'
+bundle exec rails runner 'require "net/http"; require "digest"; b = Net::HTTP.get(URI("https://github.com/QuipNetwork/chatwoot.quip.network/-/raw/<commit>/deploy/email/letter-layout.liquid")).force_encoding("UTF-8"); raise "sha mismatch" unless Digest::SHA256.hexdigest(b) == "<sha256>"; a = Account.find(1); a.enable_features!(:branded_email_templates); EmailTemplate.update_account_branded_layout!(account: a, body: b); t = EmailTemplate.account_branded_layout_template_for(a); p [t.id, t.body.length, a.reload.feature_enabled?(:branded_email_templates)]'
 ```
 
 Use the commit that holds the version you mean, and that file's sha256. It should print the row id, the file's

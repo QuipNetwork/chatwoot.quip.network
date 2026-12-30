@@ -17,5 +17,5 @@ FROM redis:7.4-alpine@sha256:6ba19c50b56777f5c11c58eff8ddb69d0d5f27ba131cffb63f1
 # The labels give this image its own ID. Otherwise a node still holding the
 # Docker Hub image could list that digest first in RepoDigests, which is the
 # entry the updater compares.
-LABEL org.opencontainers.image.source="https://gitlab.com/quip.network/chatwoot.quip.network" \
+LABEL org.opencontainers.image.source="https://github.com/QuipNetwork/chatwoot.quip.network" \
       org.opencontainers.image.base.name="redis:7.4-alpine@sha256:6ba19c50b56777f5c11c58eff8ddb69d0d5f27ba131cffb63f180ccfd43c66af"
