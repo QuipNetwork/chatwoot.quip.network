@@ -1,5 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# The only addresses this MX accepts: Chatwoot's reply+<conversation-uuid>.
-# Used both as relay_recipient_maps and in smtpd_recipient_restrictions.
+# The only addresses this MX accepts. Used both as relay_recipient_maps and in
+# smtpd_recipient_restrictions.
+#
+# Chatwoot's reply+<conversation-uuid>: users' replies to ticket emails.
 /^reply\+[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}@reply\.quip\.network$/ OK
+# Mail sent to support@quip.network, which Proton forwards here. Chatwoot files
+# it in the "Quip Support Email" inbox (QUI-2724).
+/^support@reply\.quip\.network$/ OK
